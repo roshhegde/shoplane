@@ -96,7 +96,9 @@ module "github_deploy" {
       {
         Sid      = "ServiceLinkedRoles"
         Effect   = "Allow"
-        Action   = ["iam:CreateServiceLinkedRole"]
+        # EKS checks the service-linked role with iam:GetRole before it creates
+        # node groups; without it the first node group fails with a 400.
+        Action   = ["iam:CreateServiceLinkedRole", "iam:GetRole"]
         Resource = "arn:aws:iam::${local.account_id}:role/aws-service-role/*"
       },
       {
