@@ -3,6 +3,7 @@ set -euo pipefail
 
 : "${TF_STATE_BUCKET:?Set TF_STATE_BUCKET to the bucket from the aws-foundation output state_bucket}"
 export AWS_REGION="${AWS_REGION:-us-east-1}"
+export TF_VAR_aws_region="$AWS_REGION"          # every stack deploys to the same region
 export TF_IN_AUTOMATION=1
 export TF_VAR_state_bucket="$TF_STATE_BUCKET"   # the app stack reads other stacks' outputs from here
 # Optional: extra cluster admins as JSON, e.g. {"rosh":"arn:aws:iam::123456789012:user/rosh"}

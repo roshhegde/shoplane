@@ -31,7 +31,7 @@ State for every stack lives in one S3 bucket, split by key, so the expensive lay
 | --- | --- | --- | --- |
 | `infra/aws-foundation` | Keep | State bucket, GitHub OIDC deploy role, ECR repository, $20 budget | About $0 |
 | `infra/network` | Destroy after each lab | VPC, 2 public + 2 private subnets, internet gateway, 1 NAT gateway, route tables | About $1.10 a day (NAT) |
-| `infra/app` | Destroy after each lab | EKS cluster, 2 Spot Graviton nodes, add-ons, Pod Identity roles, LB controller, RDS | About $3.50 a day |
+| `infra/app` | Destroy after each lab | EKS cluster, 2 Graviton nodes, add-ons, Pod Identity roles, LB controller, RDS | About $3.50 a day |
 | `infra/edge` | Can stay | Storefront bucket and CloudFront distribution | About $0 |
 
 Each stack has an offline `terraform test` that runs against mocked providers, so CI catches wiring mistakes without an AWS account.
@@ -48,9 +48,9 @@ Each stack has an offline `terraform test` that runs against mocked providers, s
 
 ### Kubernetes on EKS (`infra/app`, `module "eks"`)
 
-- **Control plane.** AWS runs the Kubernetes API servers and etcd across AZs for $0.10 an hour. You never see those machines.
+- **Control plane.** AWS runs the Kubernetes API servers and etcd across AZs for $0.10 an hour. You never see those machines. That price needs a Kubernetes version in [standard support](https://docs.aws.amazon.com/eks/latest/userguide/kubernetes-versions.html); older versions cost $0.60 an hour.
 - **Access entries** decide which IAM principals may use the Kubernetes API. The GitHub deploy role is always an admin, plus anyone in `cluster_admin_arns`. This replaces the old `aws-auth` ConfigMap.
-- **Managed node group of 2 Spot t4g.medium nodes.** These EC2 instances run your pods. *Spot* is spare EC2 capacity at up to about 70% off, which AWS can reclaim with two minutes' notice; managed node groups drain the node for you. *t4g* is Graviton (ARM), about 20% cheaper than x86, so the catalog image is built for `arm64`.
+- **Managed node group of 2 t4g.small nodes.** These EC2 instances run your pods. They're On-Demand and on EC2's free tier eligible list, so the lab fits an AWS Free plan account. Set `node_capacity_type = "SPOT"` to use *Spot* instead: spare EC2 capacity at up to about 70% off, which AWS can reclaim with two minutes' notice; managed node groups drain the node for you. *t4g* is Graviton (ARM), about 20% cheaper than x86, so the catalog image is built for `arm64`.
 - **Add-ons**: the **VPC CNI** (gives pods VPC IPs), **CoreDNS** (service discovery inside the cluster), **kube-proxy** (routes Service traffic) and the **Pod Identity Agent** (hands AWS credentials to pods).
 - **Pod Identity.** Each Kubernetes service account can be mapped to its own IAM role. The catalog pods run as service account `catalog`, which maps to the `shoplane-catalog` role, whose only permission is reading the database secret. The LB controller gets a role that can manage load balancers. No pod uses the node's role, and no keys are stored.
 
@@ -97,12 +97,12 @@ Needs Terraform 1.10 or later and the AWS CLI, signed in as an admin of your acc
 1. Bootstrap the foundation with local state, then move its state into the bucket it created:
    ```sh
    cd infra/aws-foundation
-   cp terraform.tfvars.example terraform.tfvars   # set budget_email
+   cp terraform.tfvars.example terraform.tfvars   # set budget_email, aws_region, create_oidc_provider
    terraform init && terraform apply
 
    # Write the real bucket name (from the apply's output) into backend.hcl.
    # Don't copy backend.hcl.example as is: its 123456789012 is a placeholder.
-   printf 'bucket = "%s"\nregion = "us-east-1"\n' "$(terraform output -raw state_bucket)" > ../backend.hcl
+   printf 'bucket = "%s"\nregion = "%s"\n' "$(terraform output -raw state_bucket)" "$(terraform output -raw aws_region)" > ../backend.hcl
    cat ../backend.hcl
 
    # Only now switch on the S3 backend and copy the local state into it (answer "yes").
@@ -114,6 +114,7 @@ Needs Terraform 1.10 or later and the AWS CLI, signed in as an admin of your acc
 3. In **Settings → Secrets and variables → Actions → Variables**, add:
    - `AWS_ROLE_ARN`: the `github_role_arn` output
    - `TF_STATE_BUCKET`: the `state_bucket` output
+   - `AWS_REGION`: the `aws_region` output (`us-east-1` if unset)
    - `CLUSTER_ADMIN_ARNS` (optional): `{"rosh":"arn:aws:iam::<account>:user/<you>"}` so you can use `kubectl` from your laptop
 4. Run the **catalog-image** workflow once (Actions → catalog-image → Run workflow) to put the first image in ECR.
 
@@ -130,17 +131,17 @@ The same scripts run from a laptop: `TF_STATE_BUCKET=<bucket> scripts/lab-up.sh`
 | Item | Per hour |
 | --- | --- |
 | EKS control plane | $0.10 |
-| 2 x t4g.medium Spot | about $0.02 |
+| 2 x t4g.small | about $0.034 |
 | NAT gateway | $0.045 plus data |
 | ALB | about $0.025 |
 | RDS db.t4g.micro | about $0.016 |
 | CloudFront, S3, ECR, Secrets Manager | cents a month |
 
-About $0.21 an hour while up, so a four-hour lab is under $1. Left running for a month, about $150. The $20 budget emails you at 50% and 100%.
+About $0.22 an hour while up, so a four-hour lab is under $1. Left running for a month, about $160. The $20 budget emails you at 50% and 100%.
 
 ## What to try (and talk about in interviews)
 
 - **Kill a pod**: `kubectl -n shoplane delete pod -l app=catalog --wait=false`, then keep refreshing. The other pod serves while the Deployment replaces the deleted one.
 - **Break the database path**: delete the inbound rule on the `shoplane-db` security group in the console and watch `/api/ready` fail, the ALB mark targets unhealthy, and pods stay alive because liveness doesn't depend on the DB.
 - **Read the IAM chain**: GitHub OIDC token → `shoplane-github-deploy` role → access entry → Helm. Pod → service account → Pod Identity association → `shoplane-catalog` role → Secrets Manager.
-- **Explain the trade-offs**: one NAT gateway (cheap, one AZ of risk), single-AZ RDS (cheap, no failover yet), Spot nodes (cheap, can be reclaimed), HTTP between CloudFront and the ALB (fixed in phase 4).
+- **Explain the trade-offs**: one NAT gateway (cheap, one AZ of risk), single-AZ RDS (cheap, no failover yet), small On-Demand nodes (predictable, but little room to grow), HTTP between CloudFront and the ALB (fixed in phase 4).

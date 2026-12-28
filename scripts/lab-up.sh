@@ -6,7 +6,7 @@ source "$(dirname "$0")/lib.sh"
 step "1/5 Network: VPC, subnets in 2 AZs, NAT gateway (~3 min)"
 tf network apply -input=false -auto-approve
 
-step "2/5 App: EKS cluster, Spot nodes, add-ons, LB controller, RDS (~15-20 min)"
+step "2/5 App: EKS cluster, nodes, add-ons, LB controller, RDS (~15-20 min)"
 tf app apply -input=false -auto-approve
 
 step "3/5 Catalog pods, Service and Ingress"

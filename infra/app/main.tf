@@ -1,7 +1,7 @@
 # Stack 3 of 4 (destroyed after each lab): the compute and data tiers.
 #
 #   EKS control plane      AWS-run Kubernetes API, about $0.10 an hour
-#   Spot node group        2 x t4g.medium Graviton in private subnets, both AZs
+#   Node group             2 x t4g.small Graviton in private subnets, both AZs
 #   EKS add-ons            VPC CNI, CoreDNS, kube-proxy, Pod Identity Agent
 #   Pod Identity           IAM roles for the LB controller and catalog pods
 #   LB Controller (Helm)   turns a Kubernetes Ingress into an ALB
@@ -57,9 +57,9 @@ module "eks" {
   access_entries          = local.access_entries
 
   node_groups = {
-    spot = {
+    main = {
       instance_types = var.node_instance_types
-      capacity_type  = "SPOT"                   # up to ~70% cheaper; AWS can reclaim with 2 minutes' notice
+      capacity_type  = var.node_capacity_type
       ami_type       = "AL2023_ARM_64_STANDARD" # Graviton (arm64), so images must be built for arm64
       desired_size   = 2                        # one per AZ, spread by the node group across both subnets
       min_size       = 2
