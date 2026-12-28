@@ -1,3 +1,7 @@
 budget_email = "you@example.com"
-# Set to true only if this account has never had the GitHub OIDC provider.
+# Region for the whole store. An account made with a Builder ID can only use the
+# region AWS gave its project: settings.aws.com > Project > Overview > Additional Info.
+aws_region = "us-east-1"
+# An account can have only one GitHub OIDC provider. Set to true in a new
+# account; keep false if another project already created it there.
 create_oidc_provider = false

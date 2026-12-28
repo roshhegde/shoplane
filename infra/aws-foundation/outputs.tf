@@ -12,3 +12,8 @@ output "catalog_repository_url" {
   description = "ECR repository for the catalog image."
   value       = module.catalog_repo.repository_url
 }
+
+output "aws_region" {
+  description = "Region of the store. Put it in infra/backend.hcl and in the AWS_REGION repository variable."
+  value       = var.aws_region
+}
